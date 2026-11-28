@@ -111,6 +111,14 @@ lint rules without its formatter or pyright.
    `BUILD_PYTHON_VERSION` until each had passed once
    ([task 078](../refinements/tasks/078-windows-macos-checks-on-the-build-python-not-required.md)).
 
+   The two Ubuntu entries run on the runners whose labels the repository variable `CI_RUNS_ON` lists as JSON
+   (for example `["self-hosted","linux"]`), and on `ubuntu-latest` when the variable is empty, so moving them
+   to another runner is a setting on the repository and not a change to the workflow. Such a runner needs
+   `xvfb-run`, which the test recipe uses on Linux. While the repository is public, a runner registered to it
+   also runs the code of pull requests from forks, within GitHub's approval setting for them. No runner that
+   GitHub does not host has run these entries. The Windows and macOS entries and every build job always run on
+   GitHub's runners.
+
 ## Consequences
 
 - A rule that a script can check is checked on every commit and in CI. The rules no script checks (imperative

@@ -92,8 +92,9 @@ environment variable is set, they fail instead. Tk on Windows and macOS needs no
 
 The Validate job in CI installs `requirements-dev.txt` with `-c constraints.txt` and runs `just check` six
 times: on Ubuntu, Windows and macOS, each with Python 3.10 and with Python 3.14. The build jobs wait for all
-six. A failure in any of them fails the workflow, and the builds do not start. On Ubuntu the job has no display
-and no PyGObject, so to run the checks as it does, use a new virtual environment on Python 3.10 with
+six. A failure in any of them fails the workflow, and the builds do not start. The variable `CI_RUNS_ON` can
+move the two Ubuntu entries to other runners ([ADR-0012](adr/ADR-0012-check-command.md)). On Ubuntu the job has
+no display and no PyGObject, so to run the checks as it does, use a new virtual environment on Python 3.10 with
 `requirements-dev.txt` alone, outside the repository folder, and unset `DISPLAY`:
 
 ```bash
