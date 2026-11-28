@@ -113,11 +113,12 @@ lint rules without its formatter or pyright.
 
    The two Ubuntu entries run on the runners whose labels the repository variable `CI_RUNS_ON` lists as JSON
    (for example `["self-hosted","linux"]`), and on `ubuntu-latest` when the variable is empty, so moving them
-   to another runner is a setting on the repository and not a change to the workflow. Such a runner needs
-   `xvfb-run`, which the test recipe uses on Linux. While the repository is public, a runner registered to it
-   also runs the code of pull requests from forks, within GitHub's approval setting for them. No runner that
-   GitHub does not host has run these entries. The Windows and macOS entries and every build job always run on
-   GitHub's runners.
+   to another runner is a setting on the repository and not a change to the workflow. A run that Dependabot
+   starts uses GitHub's runners whatever the variable says, so the code of a new dependency version reaches
+   such a runner only after a person merges it. Such a runner needs `xvfb-run`, which the test recipe uses on
+   Linux. While the repository is public, a runner registered to it also runs the code of pull requests from
+   forks, within GitHub's approval setting for them. No runner that GitHub does not host has run these
+   entries. The Windows and macOS entries and every build job always run on GitHub's runners.
 
 ## Consequences
 
