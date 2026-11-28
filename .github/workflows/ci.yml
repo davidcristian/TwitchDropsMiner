@@ -51,7 +51,9 @@ jobs:
           - os: macos-latest
             python: BUILD_PYTHON_VERSION
             required: true
-    runs-on: ${{matrix.os}}
+    # An Ubuntu entry runs on the runners whose labels the repository variable CI_RUNS_ON lists as JSON. When the
+    # variable is empty it runs on ubuntu-latest, as every Windows and macOS entry always does on its own runner.
+    runs-on: ${{matrix.os == 'ubuntu-latest' && fromJSON(vars.CI_RUNS_ON || '["ubuntu-latest"]') || matrix.os}}
     continue-on-error: ${{!matrix.required}}
 
     steps:
