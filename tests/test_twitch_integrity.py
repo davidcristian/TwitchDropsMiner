@@ -9,8 +9,8 @@ import pytest
 import browser
 import browsercdp
 from browser import IntegrityToken, LoginResult
-from exceptions import RequestException
-from twitchapi import GQL_QUERIES
+from exceptions import BrowserClosed, RequestException
+from twitchapi import GQL_QUERIES, ClientType
 from fakes import FakeTwitch, gql_answers
 from livetwitch import run_with_fast_clock
 from fakelogin import BROWSER_CHOICE, WEB, check_response, log_in
@@ -35,7 +35,10 @@ def patch_engine(monkeypatch, *, path="/x/chrome", login=None, integrity=None):
     monkeypatch.setattr(browser, "find_browser", lambda configured="", names=None: path)
     monkeypatch.setattr(browsercdp, "launch", lambda browser_path, options: FakeLaunch())
 
-    async def fake_login(connection, timeout, poll=1.0):
+    async def fake_login(connection, client_id, timeout):
+        assert client_id == ClientType.ANDROID_APP.CLIENT_ID
+        if isinstance(login, Exception):
+            raise login
         return login
 
     async def fake_integrity(connection, access_token, timeout):
@@ -79,6 +82,32 @@ def test_browser_login_raises_when_the_login_times_out(live_twitch, monkeypatch)
     patch_engine(monkeypatch, login=None)
     with pytest.raises(RequestException):
         asyncio.run(auth.browser_login())
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (BrowserClosed(), "The browser was closed before the login finished"),
+        (RuntimeError("the browser did not open its debugging port"), "did not open its debugging port"),
+        (PermissionError(13, "Permission denied"), "Permission denied"),
+        (asyncio.TimeoutError(), "TimeoutError"),
+    ],
+)
+def test_a_browser_that_closes_or_fails_ends_the_login_with_a_message(live_twitch, monkeypatch, error, message):
+    _, auth = logged_in_web(live_twitch, monkeypatch)
+    patch_engine(monkeypatch, login=error)
+    with pytest.raises(RequestException, match=message):
+        asyncio.run(auth.browser_login())
+
+
+def test_a_browser_login_with_a_granted_token_logs_in_as_the_app_client_with_no_integrity_token(
+    live_twitch, monkeypatch
+):
+    patch_engine(monkeypatch, login=LoginResult("granted", None))
+    _, _, auth = log_in(live_twitch, monkeypatch, BROWSER_CHOICE)
+    assert auth.access_token == "granted"
+    assert auth._twitch._client_type is ClientType.ANDROID_APP
+    assert "Client-Integrity" not in auth.headers(gql=True)
 
 
 def test_browser_login_raises_without_a_browser(live_twitch, monkeypatch):

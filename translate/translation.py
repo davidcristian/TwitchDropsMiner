@@ -29,6 +29,8 @@ class LoginMessages(TypedDict):
     unknown_client: str
     no_browser: str
     browser_timeout: str
+    browser_closed: str
+    browser_failed: str
 
 
 class ErrorMessages(TypedDict):

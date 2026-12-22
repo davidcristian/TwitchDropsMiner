@@ -8,8 +8,10 @@ import os
 import sys
 import json
 import shutil
+import asyncio
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol, TYPE_CHECKING
+from urllib.parse import parse_qs, urlencode
 
 if TYPE_CHECKING:
     from collections import abc
@@ -21,6 +23,14 @@ INVENTORY_URL = "https://www.twitch.tv/drops/inventory"
 INTEGRITY_SUFFIX = "/integrity"
 # the cookie the browser sets once the user has logged in
 AUTH_COOKIE = "auth-token"
+# the page Twitch sends the browser to with the granted token; for the Android app client it accepts only this one
+REDIRECT_URL = "https://www.twitch.tv/"
+# the seconds a signed in browser has to reach REDIRECT_URL by itself before the app opens the authorization page,
+# and the seconds the user has on that page before the app takes the web token instead
+GRANT_WAIT = 10.0
+CONSENT_WAIT = 60.0
+# the seconds without any request after which the inventory page of a web login counts as loaded
+INTEGRITY_WAIT = 10.0
 # the names a Chromium-based browser is on the PATH under, in the order the engine tries them
 BROWSER_NAMES = (
     "google-chrome", "google-chrome-stable", "chrome", "chromium", "chromium-browser",
@@ -52,16 +62,16 @@ class IntegrityToken(NamedTuple):
 
 
 class LoginResult(NamedTuple):
-    """The token a login captured, with the integrity token of the same browser session when it was seen."""
+    """The token a login captured, with the integrity token that a web token needs when it was seen."""
 
     access_token: str
     integrity: IntegrityToken | None
 
 
 class NetworkEvent(NamedTuple):
-    """A request or response the browser reported, normalized to what the engine reads."""
+    """A request, response or opened page the browser reported, normalized to what the engine reads."""
 
-    kind: str  # "request" or "response"
+    kind: str  # "request", "response" or "page"
     url: str
     request_id: str
     headers: dict[str, str]
@@ -95,7 +105,7 @@ class BrowserConnection(Protocol):
     async def navigate(self, url: str) -> None: ...
 
     async def next_event(self, timeout: float) -> NetworkEvent | None:
-        """Return the next request or response the page made, or None when timeout seconds pass with none."""
+        """Return the next event of the page, or None when timeout seconds pass with none."""
         ...
 
     async def response_body(self, request_id: str) -> str | None:
@@ -140,6 +150,28 @@ def launch_args(port: int, profile: str, *, headless: bool, user_agent: str = ""
         args.append(f"--user-agent={user_agent}")
     args.append(INVENTORY_URL)
     return args
+
+
+def _grant_query(client_id: str) -> str:
+    return urlencode({"client_id": client_id, "redirect_uri": REDIRECT_URL, "response_type": "token"})
+
+
+def login_url(client_id: str) -> str:
+    """Return the login page that grants the client with client_id a token once the user has logged in."""
+    return "https://www.twitch.tv/login?" + urlencode(
+        {"client_id": client_id, "redirect_params": _grant_query(client_id)}
+    )
+
+
+def authorize_url(client_id: str) -> str:
+    """Return the page that grants the client with client_id a token when the browser is already logged in."""
+    return f"https://id.twitch.tv/oauth2/authorize?{_grant_query(client_id)}"
+
+
+def granted_token(url: str) -> str:
+    """Return the access token in the fragment of a redirect to REDIRECT_URL, or an empty string."""
+    page, _, fragment = url.partition("#")
+    return parse_qs(fragment).get("access_token", [""])[0] if page == REDIRECT_URL else ""
 
 
 def device_of(event: NetworkEvent) -> str:
@@ -192,17 +224,37 @@ async def _await_integrity(connection: BrowserConnection, timeout: float) -> Int
             integrity_id = ""
 
 
-async def capture_login(connection: BrowserConnection, timeout: float, poll: float = 1.0) -> LoginResult | None:
-    """Wait for the auth-token cookie the user's login sets on the inventory page, and return it with the integrity
-    token the page requests next, or None when no login arrives within timeout seconds."""
-    await connection.navigate(INVENTORY_URL)
-    waited = 0.0
-    while waited < timeout:
-        cookies = await connection.cookies()
-        if token := cookies.get(AUTH_COOKIE):
-            integrity = await _await_integrity(connection, poll)
-            return LoginResult(token, integrity)
+async def capture_login(
+    connection: BrowserConnection, client_id: str, timeout: float, poll: float = 1.0,
+    grant_wait: float = GRANT_WAIT, consent_wait: float = CONSENT_WAIT,
+) -> LoginResult | None:
+    """Open Twitch's login page, and return the token it grants the client with client_id, or the web token of the
+    session when no grant comes, or None when no login arrives within timeout seconds."""
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + timeout
+    next_look = clock()
+    step_at: float | None = None
+    asked = False
+    await connection.navigate(login_url(client_id))
+    while clock() < deadline:
         event = await connection.next_event(poll)
-        if event is None:
-            waited += poll
+        if event is not None and (token := granted_token(event.url)):
+            return LoginResult(token, None)
+        if clock() < next_look:
+            continue
+        next_look = clock() + poll
+        web_token = (await connection.cookies()).get(AUTH_COOKIE)
+        if not web_token:
+            continue
+        if step_at is None:
+            step_at = clock() + grant_wait
+        elif clock() < step_at:
+            continue
+        elif not asked:
+            asked = True
+            await connection.navigate(authorize_url(client_id))
+            step_at = clock() + consent_wait
+        else:
+            await connection.navigate(INVENTORY_URL)
+            return LoginResult(web_token, await _await_integrity(connection, INTEGRITY_WAIT))
     return None

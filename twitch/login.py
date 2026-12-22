@@ -1,22 +1,22 @@
 """The mixin of `_AuthState` that checks a token from cookies.jar or the Login Form and uses the token's client."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, TYPE_CHECKING
+
+import aiohttp
 
 import browser
 import browsercdp
 from translate import _
 from tokencheck import TokenResult, check_token
-from exceptions import RequestException
+from exceptions import BrowserClosed, RequestException
 from twitchapi import ClientType
 from constants import BROWSER_LOGIN_TIMEOUT, INTEGRITY_CAPTURE_TIMEOUT
 
 if TYPE_CHECKING:
-    import asyncio
     from collections import abc
-
-    import aiohttp
 
     from gui import LoginForm
     from browser import IntegrityToken
@@ -50,8 +50,18 @@ class LoginMixin:
 
     async def browser_login(self) -> str:
         """Open a visible browser, wait for the user to log in, and return the token; keep the integrity token."""
-        async with browsercdp.launch(self._browser_path(), browser.login_options()) as connection:
-            result = await browser.capture_login(connection, BROWSER_LOGIN_TIMEOUT.total_seconds())
+        path = self._browser_path()
+        try:
+            async with browsercdp.launch(path, browser.login_options()) as connection:
+                # Twitch accepts browser.REDIRECT_URL for this client
+                result = await self._twitch.gui.coro_unless_closed(browser.capture_login(
+                    connection, ClientType.ANDROID_APP.CLIENT_ID, BROWSER_LOGIN_TIMEOUT.total_seconds()
+                ))
+        except BrowserClosed as exc:
+            raise RequestException(_("login", "browser_closed")) from exc
+        except (OSError, RuntimeError, asyncio.TimeoutError, aiohttp.ClientError) as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            raise RequestException(_("login", "browser_failed").format(error=error)) from exc
         if result is None:
             raise RequestException(_("login", "browser_timeout"))
         self.integrity = result.integrity

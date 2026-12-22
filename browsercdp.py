@@ -18,6 +18,7 @@ from typing import Any, AsyncIterator
 import aiohttp
 
 from browser import NetworkEvent, LaunchOptions, launch_args
+from exceptions import BrowserClosed
 
 
 logger = logging.getLogger("TwitchDrops")
@@ -42,26 +43,41 @@ class CdpConnection:
         self._ws = ws
         self._ids = itertools.count(1)
         self._waiting: dict[int, asyncio.Future[dict[str, Any]]] = {}
-        self._events: asyncio.Queue[NetworkEvent] = asyncio.Queue()
+        self._closed = False
+        # None follows the last event once the browser has closed
+        self._events: asyncio.Queue[NetworkEvent | None] = asyncio.Queue()
         self._urls: dict[str, str] = {}
         self._reader = asyncio.create_task(self._read())
 
     async def _read(self) -> None:
-        async for message in self._ws:
-            if message.type is not aiohttp.WSMsgType.TEXT:
-                continue
-            data = message.json()
-            if "id" in data:
-                if (future := self._waiting.pop(data["id"], None)) is not None and not future.done():
-                    future.set_result(data)
-            else:
-                self._handle(data.get("method", ""), data.get("params", {}))
+        try:
+            async for message in self._ws:
+                if message.type is not aiohttp.WSMsgType.TEXT:
+                    continue
+                data = message.json()
+                if "id" in data:
+                    if (future := self._waiting.pop(data["id"], None)) is not None and not future.done():
+                        future.set_result(data)
+                else:
+                    self._handle(data.get("method", ""), data.get("params", {}))
+        finally:
+            self._closed = True
+            for future in self._waiting.values():
+                if not future.done():
+                    future.set_exception(BrowserClosed())
+            self._events.put_nowait(None)
 
     def _handle(self, method: str, params: dict[str, Any]) -> None:
         if method == "Network.requestWillBeSent":
             request = params.get("request", {})
             headers = {str(key): str(value) for key, value in request.get("headers", {}).items()}
-            self._events.put_nowait(NetworkEvent("request", request.get("url", ""), params.get("requestId", ""), headers))
+            url = request.get("url", "") + request.get("urlFragment", "")
+            self._events.put_nowait(NetworkEvent("request", url, params.get("requestId", ""), headers))
+        elif method == "Page.frameNavigated":
+            frame = params.get("frame", {})
+            self._events.put_nowait(NetworkEvent("page", frame.get("url", "") + frame.get("urlFragment", ""), "", {}))
+        elif method == "Page.navigatedWithinDocument":
+            self._events.put_nowait(NetworkEvent("page", params.get("url", ""), "", {}))
         elif method == "Network.responseReceived":
             self._urls[params.get("requestId", "")] = params.get("response", {}).get("url", "")
         elif method == "Network.loadingFinished":
@@ -69,14 +85,20 @@ class CdpConnection:
             self._events.put_nowait(NetworkEvent("response", self._urls.pop(request_id, ""), request_id, {}))
 
     async def _call(self, method: str, **params: Any) -> dict[str, Any]:
+        if self._closed:
+            raise BrowserClosed()
         number = next(self._ids)
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._waiting[number] = future
-        await self._ws.send_json({"id": number, "method": method, "params": params})
+        try:
+            await self._ws.send_json({"id": number, "method": method, "params": params})
+        except ConnectionError as exc:
+            raise BrowserClosed() from exc
         return (await asyncio.wait_for(future, 30)).get("result", {})
 
     async def enable(self) -> None:
         await self._call("Network.enable")
+        await self._call("Page.enable")
 
     async def set_cookie(self, name: str, value: str, domain: str, path: str, secure: bool) -> None:
         await self._call("Network.setCookie", name=name, value=value, domain=domain, path=path, secure=secure)
@@ -86,13 +108,19 @@ class CdpConnection:
 
     async def next_event(self, timeout: float) -> NetworkEvent | None:
         try:
-            return await asyncio.wait_for(self._events.get(), timeout)
+            event = await asyncio.wait_for(self._events.get(), timeout)
         except asyncio.TimeoutError:
             return None
+        if event is None:
+            self._events.put_nowait(None)
+            raise BrowserClosed()
+        return event
 
     async def response_body(self, request_id: str) -> str | None:
         try:
             result = await self._call("Network.getResponseBody", requestId=request_id)
+        except BrowserClosed:
+            raise
         except Exception:
             # the body may be gone, for example when the page has navigated away from it
             return None
