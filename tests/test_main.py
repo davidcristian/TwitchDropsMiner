@@ -13,13 +13,11 @@ from constants import FILE_FORMATTER
 from main import Parser, log_file_handler
 
 MAIN = Path(__file__).resolve().parent.parent / "main.py"
-# Runs main.py as a script on a fake Python 3.9, which cannot install truststore and has no typing.ParamSpec
-# for utils to import
+# Runs main.py as a script on a fake Python 3.9, which has no typing.ParamSpec for utils to import
 OLD_PYTHON = """
 import runpy
 import sys
 sys.version_info = (3, 9, 18, "final", 0)
-sys.modules["truststore"] = None
 sys.modules["utils"] = None
 runpy.run_path(sys.argv[1], run_name="__main__")
 """
