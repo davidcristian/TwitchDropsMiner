@@ -54,6 +54,7 @@ Each record states the decision that applies today and is edited in place when i
 | [ADR-0020: How a module over the line cap is split](adr/ADR-0020-module-splits.md) | A split module becomes a package of the same name whose `__init__.py` keeps the callers' imports, except `constants.py` and `gui.py`, which stay and move code to `twitchapi/` and `ui/`; big classes split into mixins; a split commit only moves code. |
 | [ADR-0021: Login with a token copied from the browser](adr/ADR-0021-browser-token-login.md) | Superseded by ADR-0022. The user pasted the `auth-token` cookie of `www.twitch.tv` into the Login Form, and the app checked the token and acted as the client the check named; the browser login replaces the paste and keeps the token check and client switch. |
 | [ADR-0022: Log in with a browser and refresh the integrity token](adr/ADR-0022-browser-login-and-integrity.md) | A "Log in with browser" button opens a browser the user signs in to, where Twitch grants the Android app client a token. Without a grant, the app uses the web token, sends the `Client-Integrity` header it needs, and a task renews that before it expires: a real browser under Xvfb on Linux, headless with the web user agent on Windows and macOS. |
+| [ADR-0023: Linux checks certificates without truststore](adr/ADR-0023-linux-tls-certificates.md) | On Linux the app uses Python's own SSL contexts, because `truststore` makes each handshake slower than the last with OpenSSL before 3.4; Windows and macOS keep `truststore`. |
 
 ## Modules
 
@@ -89,6 +90,7 @@ invariants and what it depends on. Every module in the [module map](../AGENTS.md
 | [savefiles.md](modules/savefiles.md) | `save_each`: the saves during a run, where a failed save is logged and the run goes on. `replace_file`: a write through a second file that keeps the old file when it fails. `UnsavedChanges`: whether a file has a change to write |
 | [ratelimit.md](modules/ratelimit.md) | `RateLimiter`: at most 5 GQL requests start in any second and at most 5 are open |
 | [instancelock.md](modules/instancelock.md) | `lock_file`: the lock on `lock.file`, and the result for a file it cannot open or write |
+| [castore.md](modules/castore.md) | `use_system_certificates`: the certificates that TLS connections check, and why Linux does not use `truststore` |
 | [parentexit.md](modules/parentexit.md) | `end_with_runtime`: the SIGTERM at the end of the AppImage runtime without FUSE, and how the app finds that runtime |
 | [mousewheel.md](modules/mousewheel.md) | `wheel_events` and `wheel_scroll`: the wheel events of each windowing system and their direction |
 | [scrollarea.md](modules/scrollarea.md) | `ScrollArea`: the scrolling canvas of the Inventory and Settings tabs, its scroll bars and wheel, the window size at start and the minimum window size |

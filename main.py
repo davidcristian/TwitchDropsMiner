@@ -55,7 +55,7 @@ if __name__ == "__main__":
     freeze_support()
     import sys
 
-    # truststore and utils need Python 3.10, so the check comes before they are imported
+    # utils needs Python 3.10, so the check comes before it is imported
     if sys.version_info < (3, 10):
         raise RuntimeError("Python 3.10 or higher is required")
 
@@ -70,8 +70,8 @@ if __name__ == "__main__":
     from parentexit import LinuxProcess, end_with_runtime
     end_with_runtime(sys.platform, os.environ, LinuxProcess())
 
-    import truststore
-    truststore.inject_into_ssl()
+    from castore import use_system_certificates
+    use_system_certificates()
 
     from translate import _, save_template
     from twitch import Twitch

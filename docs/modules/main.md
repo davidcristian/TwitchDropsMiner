@@ -11,12 +11,12 @@ from it for type checking only.
    runs the app's executable again, and this call runs the child's work and exits
    ([folderpicker.md](folderpicker.md#the-child-process)).
 2. The version check, which raises `RuntimeError("Python 3.10 or higher is required")` on an older Python. The
-   `__main__` block imports only `sys` before it, because `truststore` and `utils`, which imports
-   `typing.ParamSpec`, need 3.10.
+   `__main__` block imports only `sys` before it, because `utils`, which imports
+   `typing.ParamSpec`, needs 3.10.
 3. `end_with_runtime` ([parentexit.md](parentexit.md)). When an AppImage without FUSE started the app as a child
    of its runtime, the kernel sends the app SIGTERM when the runtime ends. It runs before the slower imports,
    because the app does not notice a runtime that ends before this call.
-4. `truststore.inject_into_ssl()`, so that TLS connections check certificates against the operating system's
+4. `use_system_certificates` ([castore.md](castore.md)), so that TLS connections check certificates against the operating system's
    certificate store. It runs before `twitch` imports `aiohttp`, because `aiohttp/connector.py` creates its
    default SSL context when it is imported.
 5. The imports, then, in a run from source, `save_template()`, which rewrites `lang/English.json`
@@ -133,7 +133,7 @@ box.
 - The version check stays before every import that needs Python 3.10, so that an older Python shows its
   message ([Startup order](#startup-order), step 2).
 - `end_with_runtime` stays before the slower imports, for the reason in [Startup order](#startup-order), step 3.
-- `truststore.inject_into_ssl()` stays before the first import of `aiohttp`, for the reason in
+- `use_system_certificates` stays before the first import of `aiohttp`, for the reason in
   [Startup order](#startup-order), step 4.
 - `freeze_support()` stays the first call in the `__main__` block, where the `multiprocessing` documentation
   requires it for a frozen executable.
@@ -149,5 +149,5 @@ box.
   before the settings file ([settings.md](settings.md)).
 
 **Dependencies.** Repo modules: `translate`, `twitch`, `settings`, `version`, `exceptions`, `instancelock`,
-`parentexit`, `utils`, `constants`. Third-party: `truststore`. Standard library: `argparse`, `asyncio`, `logging`, `pathlib`, `signal`,
+`parentexit`, `castore`, `utils`, `constants`. Standard library: `argparse`, `asyncio`, `logging`, `pathlib`, `signal`,
 `tkinter`.

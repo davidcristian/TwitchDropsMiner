@@ -13,7 +13,7 @@ and a SIGTERM reaches the app directly.
 ## Public contract
 
 - `end_with_runtime(platform, environ, calls)` returns whether the app's parent is the AppImage runtime.
-  `main.py` calls it with `sys.platform`, `os.environ` and `LinuxProcess()`, before it imports `truststore` and
+  `main.py` calls it with `sys.platform`, `os.environ` and `LinuxProcess()`, before it imports `castore` and
   the app's modules ([main.md](main.md#startup-order)).
   - It returns False and calls nothing when `platform` is not `linux` or `environ` has no `APPIMAGE`.
   - It returns False and requests nothing when the parent runs another file than `APPIMAGE`, as through FUSE,
