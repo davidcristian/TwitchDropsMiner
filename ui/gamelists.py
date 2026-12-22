@@ -178,6 +178,7 @@ class GameListsMixin:
             self._report_pattern(game_name)
         else:
             # already there, set the selection on it
+            self._priority_list.selection_clear(0, "end")
             self._priority_list.selection_set(existing_idx)
             self._priority_list.see(existing_idx)
 
@@ -253,6 +254,7 @@ class GameListsMixin:
             else:
                 # something went horribly wrong and it's not there after all - just return
                 return
+            self._exclude_list.selection_clear(0, "end")
             self._exclude_list.selection_set(existing_idx)
             self._exclude_list.see(existing_idx)
 
