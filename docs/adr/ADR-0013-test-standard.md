@@ -56,6 +56,7 @@ installed none of these packages, so a fix in one of them was checked by a scrip
    Twitch or a display are not listed.
 5. **Tests do not read the machine they run on.** A test that looks for launchers, the registry or a home folder
    points that lookup at a temporary folder, so the suite gives the same result on every machine and in CI.
+   The `live_twitch` fixture has `browser.find_browser` find none, so no test starts an installed browser.
    An autouse fixture in `tests/conftest.py` calls `isolate_git` from `tests/gitrepo.py` for each test:
    - It removes every `GIT_` environment variable. The pre-commit hook runs the suite with `GIT_DIR` and
      `GIT_INDEX_FILE` set to the repo being committed, and git would then send a test's `init`, `add` and

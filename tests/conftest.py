@@ -61,9 +61,12 @@ def isolated_git(monkeypatch, tmp_path_factory):
 @pytest.fixture
 def live_twitch(monkeypatch, tmp_path):
     """Return a function that builds a real `Twitch` around a `FakeTwitch`, with cookies.jar in tmp_path."""
+    import browser
     # imported here, because importing gui.py reads PYSTRAY_BACKEND, which this file sets after its imports
     from livetwitch import build_twitch
 
+    # an integrity error starts the browser it finds, which would open the real Twitch page during a test
+    monkeypatch.setattr(browser, "find_browser", lambda configured="": None)
     return partial(build_twitch, monkeypatch, tmp_path / "cookies.jar")
 
 

@@ -15,7 +15,7 @@ from ratelimit import RateLimiter
 from translate import _
 
 # an error message that gql_request does not retry, so the Inventory request raises GQLException and ends the run
-FAILED = {"errors": [{"message": "failed integrity check"}]}
+FAILED = {"errors": [{"message": "unknown error"}]}
 EMPTY = inventory([])
 LONGER = _("status", "restart_longer").split("{")[0]
 # the random jitter of each restart at its smallest and at its largest
