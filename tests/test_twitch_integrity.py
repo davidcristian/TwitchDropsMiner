@@ -137,6 +137,20 @@ def test_refresh_integrity_returns_false_without_a_browser(live_twitch, monkeypa
     assert asyncio.run(auth.refresh_integrity()) is False
 
 
+def test_a_twitch_of_the_tests_starts_no_browser_that_the_machine_has(live_twitch, monkeypatch):
+    _, auth = logged_in_web(live_twitch, monkeypatch)
+    started: list[str] = []
+
+    def launch(browser_path, options):
+        started.append(browser_path)
+        return FakeLaunch()
+
+    monkeypatch.setattr(browser.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(browsercdp, "launch", launch)
+    assert asyncio.run(auth.refresh_integrity()) is False
+    assert started == []
+
+
 def test_refresh_integrity_returns_false_before_login(live_twitch, monkeypatch):
     _, auth = logged_in_web(live_twitch, monkeypatch)
     del auth.access_token

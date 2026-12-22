@@ -94,7 +94,7 @@ def test_install_candidates_includes_windows_roots_and_mac_paths(monkeypatch):
     monkeypatch.setenv("ProgramFiles", "C:/PF")
     monkeypatch.delenv("ProgramFiles(x86)", raising=False)
     monkeypatch.delenv("LocalAppData", raising=False)
-    candidates = [str(path) for path in browser.install_candidates()]
+    candidates = [path.as_posix() for path in browser.install_candidates()]
     assert any("C:/PF" in path and path.endswith("chrome.exe") for path in candidates)
     assert any(path.startswith("/Applications/") for path in candidates)
 

@@ -14,7 +14,7 @@ from ratelimit import RateLimiter
 from translate import _
 
 # an error message that gql_request does not retry, so the watch loop's token request raises GQLException
-TOKEN_ERROR = {"errors": [{"message": "failed integrity check"}]}
+TOKEN_ERROR = {"errors": [{"message": "unknown error"}]}
 CONNECTING = _("gui", "websocket", "connecting")
 
 
