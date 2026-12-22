@@ -54,8 +54,8 @@ def run_app(
             answer = pending.pop(0)
             if answer is EMPTY:
                 # _maintenance_task reads the system clock, which this event loop does not move, so a Reload press
-                # stands in for the hourly reload
-                loop.call_later(3600, twitch.change_state, State.INVENTORY_FETCH)
+                # stands in for the hourly reload. The extra second is more than the rounding of the times.
+                loop.call_later(3601, twitch.change_state, State.INVENTORY_FETCH)
             elif answer is FAILED and hooks:
                 loop.call_later(60, hooks.pop(), twitch)
             return answer
