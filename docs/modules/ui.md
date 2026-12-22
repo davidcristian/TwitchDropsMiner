@@ -85,8 +85,8 @@ is built, and the tests build it without one.
   ([cache.md](cache.md#failed-downloads)). The filters are "Not linked", "Upcoming", "Expired", "Excluded" and
   "Finished". Without "Excluded", the tab shows only a campaign whose game `State.GAMES_UPDATE` may mine: the game
   matches no Exclude entry and, under "Priority list only", it matches a Priority entry or is in `detected_games`.
-  `refresh()` applies the filters again, and it runs each time the Inventory tab is opened. The campaigns are in
-  a `ScrollArea` with both scroll bars always shown. The mouse wheel scrolls it, and Shift scrolls sideways
+  `refresh()` applies the filters again, and it runs each time the Inventory tab is opened. Each
+  campaign is a row of a `ScrollArea` with both scroll bars always shown. The mouse wheel scrolls it, and Shift scrolls sideways
   ([scrollarea.md](scrollarea.md)).
 - **`HelpTab`** "Invalidate" posts the access token to `https://id.twitch.tv/oauth2/revoke`, deletes
   `cookies.jar` when Twitch returns 200, and sets `State.RESTART`. The button stays disabled until a login

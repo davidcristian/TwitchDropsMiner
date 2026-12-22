@@ -174,3 +174,62 @@ def test_a_resized_window_is_not_measured_again(root):
     minimum.follow()
 
     assert root.minsize() == smallest
+
+
+def rows_area(root: tk.Tk, *sizes: Size) -> tuple[ScrollArea, list[ttk.Frame]]:
+    """Return an area with a row of each size, in a window of 500 by 300."""
+    area = ScrollArea(root, row=0)
+    rows = [area.add_row(width=size.width, height=size.height) for size in sizes]
+    root.geometry("500x300")
+    root.update()
+    area.update_region()
+    root.update()
+    return area, rows
+
+
+def region(area: ScrollArea) -> str:
+    return str(area.canvas.cget("scrollregion"))
+
+
+def test_rows_are_stacked_with_the_width_of_the_widest_one(root):
+    area, (first, second) = rows_area(root, Size(200, 40), Size(300, 50))
+
+    assert region(area) == "0 0 300 102"
+    assert (first.winfo_width(), second.winfo_width()) == (300, 300)
+    assert second.winfo_y() - first.winfo_y() == 46
+
+
+def test_a_hidden_row_leaves_no_space_and_shows_again_in_its_place(root):
+    area, (first, second, third) = rows_area(root, Size(200, 40), Size(300, 50), Size(200, 60))
+    area.show_row(second, False)
+    area.update_region()
+    root.update()
+
+    assert region(area) == "0 0 200 112"
+    assert not second.winfo_ismapped()
+    assert third.winfo_y() - first.winfo_y() == 46
+
+    area.show_row(second, True)
+    area.update_region()
+    root.update()
+
+    assert region(area) == "0 0 300 168"
+    assert first.winfo_y() < second.winfo_y() < third.winfo_y()
+
+
+def test_cleared_rows_are_destroyed_and_leave_an_empty_area(root):
+    area, (row,) = rows_area(root, Size(200, 40))
+    area.clear_rows()
+    area.update_region()
+
+    assert not row.winfo_exists()
+    assert region(area) == "0 0 0 0"
+
+
+def test_rows_higher_together_than_the_x11_limit_of_32767_pixels_scroll_to_the_last_one(root):
+    area, rows = rows_area(root, *[Size(200, 400)] * 100)
+    area.canvas.yview_moveto(1)
+    root.update()
+
+    assert region(area) == "0 0 200 40600"
+    assert [index for index, row in enumerate(rows) if row.winfo_ismapped()] == [99]
