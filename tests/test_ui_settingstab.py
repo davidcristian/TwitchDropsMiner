@@ -246,3 +246,19 @@ def test_closing_the_window_closes_an_open_folder_dialog(window):
     assert dialogs.opened[0].closed
     assert twitch.settings.game_dirs == []
     assert twitch.scans == 0
+
+
+@pytest.mark.parametrize("text", ["http://host:abc", "http://host:99999", "no address"])
+def test_an_invalid_proxy_is_cleared_and_a_valid_one_entered_after_it_is_stored(window, text):
+    fake = FakeTwitch()
+    entry = window(fake).settings._proxy
+    stored = []
+    for address in (text, "http://host:8080"):
+        entry.event_generate("<FocusIn>")
+        # the edits of a user reach the entry without the methods that PlaceholderEntry overrides
+        ttk.Entry.delete(entry, 0, "end")
+        ttk.Entry.insert(entry, 0, address)
+        entry.validate()
+        stored.append(str(fake.settings.proxy))
+
+    assert stored == ["", "http://host:8080"]

@@ -29,8 +29,12 @@ logger = logging.getLogger("TwitchDrops")
 def proxy_validate(entry: PlaceholderEntry, settings: Settings) -> bool:
     raw_url = entry.get().strip()
     entry.replace(raw_url)
-    url = URL(raw_url)
-    valid = url.host is not None and url.port is not None
+    try:
+        url = URL(raw_url)
+        valid = url.host is not None and url.port is not None
+    except ValueError:
+        # yarl raises for a port that is not a number up to 65535
+        valid = False
     if not valid:
         entry.clear()
         url = URL()
