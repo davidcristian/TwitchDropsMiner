@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import tkinter as tk
-from tkinter import ttk
 
 import pytest
 
@@ -18,7 +17,7 @@ def inventory_tops(gui: GUIManager, sequences: list[str]) -> list[float]:
         pytest.skip("only Tk on X11 binds the mouse buttons 4 and 5")
     inventory = gui.inv
     # a frame taller than the tab, so that the tab can scroll
-    ttk.Frame(inventory._main_frame, height=5000).grid()
+    inventory._area.add_row(height=5000)
     gui.tabs._nb.select(1)
     gui._root.update()
     inventory._area.update_region()
@@ -41,7 +40,7 @@ def shown(window, *, priority=(), exclude=(), detected=(), mode=PriorityMode.PRI
     asyncio.run(inventory.add_campaign(campaign))
     inventory._filters["excluded"].set(int(excluded_filter))
     inventory.refresh()
-    return inventory._campaigns[campaign]["frame"].winfo_manager() == "grid"
+    return inventory._area.row_shown(inventory._campaigns[campaign]["frame"])
 
 
 @pytest.mark.parametrize(

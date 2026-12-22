@@ -98,7 +98,6 @@ class InventoryOverview(DropStatusMixin):
         ).grid(column=(icolumn := icolumn + 1), row=0)
         # Inventory view
         self._area = ScrollArea(master, row=1)
-        self._main_frame = self._area.inner
         self._campaigns: dict[DropsCampaign, CampaignDisplay] = {}
         self._drops: dict[str, ttk.Label] = {}
 
@@ -129,9 +128,9 @@ class InventoryOverview(DropStatusMixin):
             )
             and (finished or not campaign.finished)
         ):
-            frame.grid()
+            self._area.show_row(frame, True)
         else:
-            frame.grid_remove()
+            self._area.show_row(frame, False)
 
     def _on_tab_switched(self, event: tk.Event[ttk.Notebook]) -> None:
         if self._manager.tabs.current_tab() == 1:
@@ -161,8 +160,7 @@ class InventoryOverview(DropStatusMixin):
         self._area.update_region()
 
     async def add_campaign(self, campaign: DropsCampaign) -> None:
-        campaign_frame = ttk.Frame(self._main_frame, relief="ridge", borderwidth=1, padding=4)
-        campaign_frame.grid(column=0, row=len(self._campaigns), sticky="nsew", pady=3)
+        campaign_frame = self._area.add_row(relief="ridge", borderwidth=1, padding=4)
         campaign_frame.rowconfigure(4, weight=1)
         campaign_frame.columnconfigure(1, weight=1)
         campaign_frame.columnconfigure(3, weight=10000)
@@ -176,9 +174,6 @@ class InventoryOverview(DropStatusMixin):
             campaign_frame, text=status_text, takefocus=False, foreground=status_color
         )
         status_label.grid(column=1, row=1, sticky="w", padx=4)
-        # NOTE: We have to save the campaign's frame and status before any awaits happen,
-        # otherwise the len(self._campaigns) call may overwrite an existing frame,
-        # if the campaigns are added concurrently.
         self._campaigns[campaign] = {
             "frame": campaign_frame,
             "status": status_label,
@@ -265,8 +260,7 @@ class InventoryOverview(DropStatusMixin):
             self._area.update_region()
 
     def clear(self) -> None:
-        for child in self._main_frame.winfo_children():
-            child.destroy()
+        self._area.clear_rows()
         self._drops.clear()
         self._campaigns.clear()
         # fetch_inventory calls this once per reload, so each failed image download is tried once per reload

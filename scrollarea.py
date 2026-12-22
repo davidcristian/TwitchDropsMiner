@@ -4,13 +4,17 @@ from __future__ import annotations
 import tkinter as tk
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
+from dataclasses import dataclass
 from tkinter import ttk
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from mousewheel import wheel_events, wheel_scroll
 
 # Tk's own bindings scroll these widgets or change their value on a wheel turn, so the area does not scroll then.
 OWN_WHEEL_CLASSES = frozenset({"Listbox", "Text", "Treeview", "TCombobox"})
+
+# the pixels above and below each row
+ROW_PADDING = 3
 
 
 class Size(NamedTuple):
@@ -37,10 +41,18 @@ def fitted_size(wanted: Size, smallest: Size, largest: Size) -> Size:
     )
 
 
-class ScrollArea:
-    """A canvas in column 0 and row `row` of `master` that shows the frame `inner`, with a bar below and right of it.
+@dataclass
+class _Row:
+    """The canvas item of a row, and whether the row shows."""
 
-    With `fit`, the canvas requests the size of `inner`, centers it in extra space, and shows a bar only when needed.
+    item: int
+    shown: bool = True
+
+
+class ScrollArea:
+    """A canvas in column 0 and row `row` of `master` with a bar below and right of it, which shows rows of `add_row`.
+
+    With `fit`, it shows the frame `inner` instead, requests its size, centers it, and shows a bar only when needed.
     """
 
     def __init__(self, master: tk.Misc, *, row: int, fit: bool = False) -> None:
@@ -56,12 +68,13 @@ class ScrollArea:
         self._yscroll.grid(column=1, row=row, sticky="ns")
         self.canvas.configure(xscrollcommand=self._xscroll.set, yscrollcommand=self._yscroll.set)
         self.canvas.bind("<Configure>", self.update_region)
-        self.inner = ttk.Frame(self.canvas)
-        self._item = self.canvas.create_window(0, 0, anchor="nw", window=self.inner)
+        self._rows: dict[ttk.Frame, _Row] = {}
         self._wheel_events = wheel_events(self.canvas.tk.call("tk", "windowingsystem"), tk.TkVersion)
         self.canvas.bind("<Enter>", self._bind_wheel)
         self.canvas.bind("<Leave>", self._unbind_wheel)
         if fit:
+            self.inner = ttk.Frame(self.canvas)
+            self._item = self.canvas.create_window(0, 0, anchor="nw", window=self.inner)
             self.canvas.configure(borderwidth=0, highlightthickness=0)
             self._xscroll.grid_remove()
             self._yscroll.grid_remove()
@@ -72,10 +85,10 @@ class ScrollArea:
         self.canvas.configure(bg=bg)
 
     def update_region(self, event: tk.Event[tk.Misc] | None = None) -> None:
-        """Set the scroll region to the content, and with `fit` the canvas size, the bars and the content position."""
+        """Place the rows and set the scroll region, or with `fit` the canvas size, the bars and the content position."""
         self.canvas.update_idletasks()
         if not self._fit:
-            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+            self._place_rows()
             return
         content = Size(self.inner.winfo_reqwidth(), self.inner.winfo_reqheight())
         request = Size(1, 1) if self._collapsed else content
@@ -89,6 +102,38 @@ class ScrollArea:
         )
         region = (0, 0, max(view.width, content.width), max(view.height, content.height))
         self.canvas.configure(scrollregion=region)
+
+    def add_row(self, **options: Any) -> ttk.Frame:
+        """Return a new frame with these options below the other rows, which `update_region` places."""
+        # each row is a canvas item of its own, because X11 cannot draw one frame taller than 32767 pixels
+        frame = ttk.Frame(self.canvas, **options)
+        self._rows[frame] = _Row(self.canvas.create_window(0, 0, anchor="nw", window=frame, state="hidden"))
+        return frame
+
+    def show_row(self, frame: ttk.Frame, shown: bool) -> None:
+        """Show or hide a row from the next `update_region` on."""
+        self._rows[frame].shown = shown
+
+    def row_shown(self, frame: ttk.Frame) -> bool:
+        return self._rows[frame].shown
+
+    def clear_rows(self) -> None:
+        for frame, row in self._rows.items():
+            self.canvas.delete(row.item)
+            frame.destroy()
+        self._rows.clear()
+
+    def _place_rows(self) -> None:
+        width = max((frame.winfo_reqwidth() for frame, row in self._rows.items() if row.shown), default=0)
+        top = 0
+        for frame, row in self._rows.items():
+            if row.shown:
+                self.canvas.coords(row.item, 0, top + ROW_PADDING)
+                self.canvas.itemconfigure(row.item, state="normal", width=width)
+                top += frame.winfo_reqheight() + 2 * ROW_PADDING
+            else:
+                self.canvas.itemconfigure(row.item, state="hidden")
+        self.canvas.configure(scrollregion=(0, 0, width, top))
 
     def _show_needed_bars(self, content: Size) -> None:
         bars = Size(self._yscroll.winfo_reqwidth(), self._xscroll.winfo_reqheight())

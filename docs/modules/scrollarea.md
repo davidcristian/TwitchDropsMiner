@@ -16,18 +16,22 @@ windows, so `just check` runs them under `xvfb-run` on Linux.
 - `fitted_size(wanted, smallest, largest)` returns `wanted` cut to `largest` on each axis, and never below
   `smallest`. `GUIManager._fit_to_screen` uses it for the window size at start.
 - `ScrollArea(master, *, row, fit=False)` grids the canvas in column 0 and row `row` of `master`, the
-  horizontal bar below it and the vertical bar to its right, and gives that row and column the weight 1. The
-  caller builds the content inside the frame `inner`.
-  - `update_region()` sets the scroll region. It runs when the canvas changes size. The Inventory tab also
-    calls it after it adds or filters campaigns.
+  horizontal bar below it and the vertical bar to its right, and gives that row and column the weight 1.
+  - `update_region()` places the content and sets the scroll region. It runs when the canvas changes size. The
+    Inventory tab also calls it after it adds or filters campaigns.
   - `configure_theme(bg=...)` sets the canvas background, which ttk styles do not reach.
   - While the pointer is over the canvas, the area binds the events that `wheel_events` returns with
     `bind_all`, and `wheel_scroll` gives the axis and direction ([mousewheel.md](mousewheel.md)). A wheel turn
     over a widget whose class is in `OWN_WHEEL_CLASSES` (`Listbox`, `Text`, `Treeview`, `TCombobox`) does not
     scroll the area, because Tk's own bindings scroll that widget or change its value.
-- Without `fit`, as on the Inventory tab, the canvas has Tk's default size and border, the content starts at
-  the top left corner, the scroll region is the bounding box of the content, and both bars always show.
-- With `fit`, as on the Settings tab:
+- Without `fit`, as on the Inventory tab, the canvas has Tk's default size and border, both bars always show, and
+  the content is a stack of rows from the top left corner, each as wide as the widest one shown:
+  - `add_row(**options)` returns a new `ttk.Frame` below the other rows, `show_row(frame, shown)` shows or hides
+    one, both from the next `update_region()` on, `row_shown(frame)` returns which, and `clear_rows()` destroys
+    them all.
+  - Each row is its own canvas item. ttk draws a frame into a pixmap of the frame's size, and X11 ends the app
+    with `BadAlloc` for one over 32767 pixels, so one frame around all campaigns fails with a large inventory.
+- With `fit`, as on the Settings tab, the caller builds the content inside the frame `inner`:
   - The canvas has no border and requests the size of `inner`, so a window that follows its requested size
     shows all the content and no bar.
   - In a smaller window, each bar shows only when `needed_bars` says so. The area decides when the canvas or
