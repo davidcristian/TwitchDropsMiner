@@ -6,7 +6,8 @@ import aiohttp
 import pytest
 
 import browsercdp
-from browser import LaunchOptions
+from browser import LaunchOptions, NetworkEvent
+from exceptions import BrowserClosed
 
 
 class FakeMessage:
@@ -23,7 +24,7 @@ class FakeWebSocket:
 
     def __init__(self, results: dict | None = None, events: list[dict] | None = None) -> None:
         self._results = results or {}
-        self._queue: asyncio.Queue[FakeMessage] = asyncio.Queue()
+        self._queue: asyncio.Queue[FakeMessage | None] = asyncio.Queue()
         for event in events or []:
             self._queue.put_nowait(FakeMessage(event))
         self.sent: list[dict] = []
@@ -37,7 +38,28 @@ class FakeWebSocket:
         return self
 
     async def __anext__(self) -> FakeMessage:
-        return await self._queue.get()
+        message = await self._queue.get()
+        if message is None:
+            raise StopAsyncIteration
+        return message
+
+    def end(self) -> None:
+        """End the messages, as when the user closes the browser."""
+        self._queue.put_nowait(None)
+
+
+class SilentWebSocket(FakeWebSocket):
+    """A browser that closes instead of answering a command."""
+
+    async def send_json(self, payload: dict) -> None:
+        self.end()
+
+
+class ResetWebSocket(FakeWebSocket):
+    """A connection that is already closed when a command is sent."""
+
+    async def send_json(self, payload: dict) -> None:
+        raise aiohttp.ClientConnectionResetError("Cannot write to closing transport")
 
 
 def request_event(request_id: str, url: str, device: str) -> dict:
@@ -115,3 +137,48 @@ def test_launch_without_xvfb_installed_raises(monkeypatch):
 
     with pytest.raises(RuntimeError, match="xvfb"):
         asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    ("event", "url"),
+    [
+        ({"method": "Page.frameNavigated",
+          "params": {"frame": {"url": "https://www.twitch.tv/", "urlFragment": "#access_token=T"}}},
+         "https://www.twitch.tv/#access_token=T"),
+        ({"method": "Page.navigatedWithinDocument", "params": {"url": "https://www.twitch.tv/#access_token=T"}},
+         "https://www.twitch.tv/#access_token=T"),
+    ],
+)
+def test_an_opened_page_becomes_an_event_with_the_fragment_of_its_url(event, url):
+    async def go():
+        conn = browsercdp.CdpConnection(FakeWebSocket(events=[event]))
+        page = await conn.next_event(1.0)
+        conn.close()
+        return page
+    assert asyncio.run(go()) == NetworkEvent("page", url, "", {})
+
+
+def test_the_events_before_the_browser_closed_are_returned_before_the_error():
+    async def go():
+        ws = FakeWebSocket(events=[request_event("1", "https://x/", "D")])
+        ws.end()
+        conn = browsercdp.CdpConnection(ws)
+        event = await conn.next_event(1.0)
+        for _ in range(2):
+            with pytest.raises(BrowserClosed):
+                await conn.next_event(1.0)
+        with pytest.raises(BrowserClosed):
+            await conn.cookies()
+        return event
+    assert asyncio.run(go()).url == "https://x/"
+
+
+@pytest.mark.parametrize("socket", [SilentWebSocket, ResetWebSocket])
+@pytest.mark.parametrize("command", ["cookies", "response_body"])
+def test_a_command_raises_at_once_when_the_browser_closes(socket, command):
+    async def go():
+        conn = browsercdp.CdpConnection(socket())
+        with pytest.raises(BrowserClosed):
+            await asyncio.wait_for(getattr(conn, command)(*["1"] * (command == "response_body")), 1)
+        conn.close()
+    asyncio.run(go())

@@ -98,11 +98,11 @@ the wait after the next error is `restart_delay` again.
 ## Data flow
 
 1. **Login.** `_AuthState._log_in` takes the token from the `auth-token` cookie in `cookies.jar`. Without it,
-   the Login Form returns a token that the user copied from the browser, or `_oauth_login` runs the device code
+   `Log in with browser` takes a token from a browser the user logs in with, or `_oauth_login` runs the device code
    flow with the `ClientType.ANDROID_APP` client ID: at each press of `Login`, it requests a code from
    `id.twitch.tv/oauth2/device`, prints it, opens the activation page and polls `id.twitch.tv/oauth2/token`.
    `id.twitch.tv/oauth2/validate` returns the client ID and the user ID of the token, and the app acts as that
-   client from then on ([ADR-0021](adr/ADR-0021-browser-token-login.md)). `_validate` then takes the device ID
+   client from then on ([ADR-0022](adr/ADR-0022-browser-login-and-integrity.md)). `_validate` then takes the device ID
    from the `unique_id` cookie of the client's URL, such as `www.twitch.tv`.
 2. **Inventory.** `fetch_inventory` sends `Inventory` (campaigns in progress, rewards claimed), `Campaigns`
    (every campaign; it keeps `ACTIVE` and `UPCOMING`) and `CampaignDetails` for each campaign, 20 per request.
@@ -149,7 +149,7 @@ tab. [ADR-0002](adr/ADR-0002-twitch-traffic-budget.md) sets the request budget.
 | GQL, Twitch's GraphQL API | `Twitch.gql_request`, with the operations and hashes in `GQL_QUERIES` ([runbook](runbooks/gql-operations.md)) | `https://gql.twitch.tv/gql` | `RateLimiter(capacity=5, window=1)`: at most 5 POSTs start in any span of 1 second, and at most 5 are open. A batch of operations is one POST. Retries with backoff up to 60 seconds. |
 | HTTP | `Twitch.request` | `id.twitch.tv` (login, `Invalidate`), `www.twitch.tv`, `usher.ttvnw.net`, the stream playlist and its segment URLs, image URLs from campaign data (`ImageCache`) | No rate limit. Retries a 5xx status or a connection error with backoff up to 3 minutes. |
 | PubSub | `Websocket` | `wss://pubsub-edge.twitch.tv/v1` | Up to `MAX_WEBSOCKETS` (8) connections with up to `WS_TOPICS_LIMIT` (50) topics each. `LISTEN` and `UNLISTEN` go in groups of 20 topics. A `PING` every `PING_INTERVAL` (3 minutes); a connection with no `PONG` within `PING_TIMEOUT` (10 seconds) reconnects. |
-| Browser | the browser engine (`browser.py`, `browsercdp.py`) | `www.twitch.tv` (the login page and the inventory page) | A visible window at a browser login, and one hidden load about every 16 hours to renew the integrity token ([ADR-0022](adr/ADR-0022-browser-login-and-integrity.md)). Not through the app's session or the GQL limiter. |
+| Browser | the browser engine (`browser.py`, `browsercdp.py`) | `www.twitch.tv` (the login page and the inventory page), `id.twitch.tv` (the authorization page) | A visible window at a browser login, and with a web token one hidden load about every 16 hours to renew the integrity token ([ADR-0022](adr/ADR-0022-browser-login-and-integrity.md)). Not through the app's session or the GQL limiter. |
 
 ## Background tasks
 

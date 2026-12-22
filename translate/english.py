@@ -39,6 +39,8 @@ default_translation: Translation = {
             "or set browser_path in settings.json to its path."
         ),
         "browser_timeout": "The browser login did not finish in time. Please try again.",
+        "browser_closed": "The browser was closed before the login finished. Please try again.",
+        "browser_failed": "The browser for the login could not be used: {error}",
     },
     "error": {
         "site_down": "Twitch is down, retrying in {seconds} seconds...",

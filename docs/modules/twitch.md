@@ -124,14 +124,13 @@ stream without a game ([streamdata.md](streamdata.md#null-stream-fields)).
 `CLIENT_URL` sets. `_log_in` takes the token from the `auth-token` cookie of `https://www.twitch.tv` in `cookies.jar`,
 or else from `_oauth_login`, which waits for the Login Form (`ask_login`).
 A `Login` press runs the OAuth device code flow (POST `/oauth2/device`, show the code, poll `/oauth2/token`), which
-Twitch now rejects for the app's client, so it prints Twitch's message and waits for the next press
-([devicecode.md](devicecode.md)). A GET
-of `https://id.twitch.tv/oauth2/validate` checks each token ([tokencheck.md](tokencheck.md#in-the-login)), and
+Twitch now rejects, so it prints Twitch's message and waits for the next press ([devicecode.md](devicecode.md)). A GET of `https://id.twitch.tv/oauth2/validate` checks each token ([tokencheck.md](tokencheck.md#in-the-login)), and
 `_validate` saves the jar with `save_cookies`, which renames a second file over `cookies.jar`; a failed `OSError`
 save is logged and the old file stays whole ([savefiles.md](savefiles.md#saves-during-the-run-outside-the-inventory-fetch)).
 
-`Log in with browser` calls `browser_login`, which opens a visible browser and returns the token with the integrity
-token it reads. `_AuthState.headers` sends a `Client-Integrity` header bound to the browser's device id,
+`Log in with browser` calls `browser_login`, which opens a visible browser and returns the token that Twitch grants
+the `ANDROID_APP` client, or else the web token with its integrity token. With one, `_AuthState.headers` sends a
+`Client-Integrity` header bound to the browser's device id,
 `_integrity_loop` renews it before it expires, and a `failed integrity check` during a request refreshes it once
 ([ADR-0022](../adr/ADR-0022-browser-login-and-integrity.md), [browser.md](browser.md)).
 

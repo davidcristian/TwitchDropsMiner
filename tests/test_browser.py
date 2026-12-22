@@ -9,16 +9,14 @@ from browser import IntegrityToken, LoginResult, NetworkEvent
 
 
 class FakeConnection:
-    """A `BrowserConnection` for tests: it replays scripted events, cookies and response bodies."""
+    """A `BrowserConnection` for tests: it replays scripted events and response bodies."""
 
     def __init__(
         self,
         events: list[NetworkEvent] | None = None,
-        cookie_steps: list[dict[str, str]] | None = None,
         bodies: dict[str, str] | None = None,
     ) -> None:
         self._events = list(events or [])
-        self._cookie_steps = list(cookie_steps or [])
         self._bodies = bodies or {}
         self.set_cookie_args: tuple | None = None
         self.navigated: list[str] = []
@@ -30,13 +28,16 @@ class FakeConnection:
         self.navigated.append(url)
 
     async def next_event(self, timeout: float) -> NetworkEvent | None:
-        return self._events.pop(0) if self._events else None
+        if self._events:
+            return self._events.pop(0)
+        await asyncio.sleep(timeout)
+        return None
 
     async def response_body(self, request_id: str) -> str | None:
         return self._bodies.get(request_id)
 
     async def cookies(self) -> dict[str, str]:
-        return self._cookie_steps.pop(0) if self._cookie_steps else {}
+        return {}
 
 
 def integrity_body(expiration: int = 1793000000000) -> str:
@@ -165,16 +166,86 @@ def test_capture_integrity_keeps_waiting_after_a_body_it_cannot_parse():
     assert asyncio.run(browser.capture_integrity(conn, "AUTH", 0.01)) is None
 
 
-def test_capture_login_returns_the_token_and_integrity_when_the_cookie_appears():
-    conn = FakeConnection(
-        cookie_steps=[{browser.AUTH_COOKIE: "AT"}],
-        events=[request_event("DEV"), response_event()],
-        bodies={"req1": integrity_body()},
-    )
-    result = asyncio.run(browser.capture_login(conn, 5.0, poll=0.01))
-    assert result == LoginResult("AT", IntegrityToken("v4.local.TOKEN", "DEV", 1793000000000))
+class EndlessEvents(list):
+    """A page's events that never run out."""
+
+    def __bool__(self) -> bool:
+        return True
+
+    def pop(self, index: int = 0) -> NetworkEvent:
+        return request_event()
+
+
+class ScriptedLogin(FakeConnection):
+    """A browser whose session cookie appears at once, and which reports the events of a page once it is opened."""
+
+    def __init__(self, pages: dict[str, list[NetworkEvent]], *, web_token: str = "", bodies: dict | None = None) -> None:
+        super().__init__(bodies=bodies)
+        self._pages = pages
+        self._web_token = web_token
+
+    async def navigate(self, url: str) -> None:
+        await super().navigate(url)
+        self._events.extend(self._pages.get(url, []))
+
+    async def cookies(self) -> dict[str, str]:
+        return {browser.AUTH_COOKIE: self._web_token} if self._web_token else {}
+
+
+LOGIN = browser.login_url("CID")
+AUTHORIZE = browser.authorize_url("CID")
+GRANT = NetworkEvent("page", "https://www.twitch.tv/#access_token=GRANTED&scope=&token_type=bearer", "", {})
+
+
+def captured_login(conn: FakeConnection, timeout: float = 5.0) -> LoginResult | None:
+    return asyncio.run(browser.capture_login(conn, "CID", timeout, poll=0.01, grant_wait=0.03, consent_wait=0.03))
+
+
+def test_the_login_page_gets_the_client_and_the_redirect_to_the_granted_token():
+    query = "client_id%3DCID%26redirect_uri%3Dhttps%253A%252F%252Fwww.twitch.tv%252F%26response_type%3Dtoken"
+    assert LOGIN == f"https://www.twitch.tv/login?client_id=CID&redirect_params={query}"
+
+
+@pytest.mark.parametrize(
+    ("url", "token"),
+    [
+        (GRANT.url, "GRANTED"),
+        ("https://www.twitch.tv/", ""),
+        ("https://www.twitch.tv/#error=access_denied", ""),
+        ("https://www.twitch.tv.example.com/#access_token=X", ""),
+        ("https://example.com/?next=https://www.twitch.tv/#access_token=X", ""),
+    ],
+)
+def test_granted_token_reads_only_the_redirect_to_twitch(url, token):
+    assert browser.granted_token(url) == token
+
+
+def test_capture_login_returns_the_granted_token_of_the_login_page_with_no_integrity_token():
+    conn = ScriptedLogin({LOGIN: [request_event(), GRANT]}, web_token="WEB")
+    assert captured_login(conn) == LoginResult("GRANTED", None)
+    assert conn.navigated == [LOGIN]
+
+
+def test_capture_login_opens_the_authorization_page_when_the_login_page_grants_no_token():
+    conn = ScriptedLogin({AUTHORIZE: [GRANT]}, web_token="WEB")
+    assert captured_login(conn) == LoginResult("GRANTED", None)
+    assert conn.navigated == [LOGIN, AUTHORIZE]
+
+
+def test_capture_login_returns_the_web_token_with_its_integrity_token_when_twitch_grants_none():
+    pages = {browser.INVENTORY_URL: [request_event("DEV"), response_event()]}
+    conn = ScriptedLogin(pages, web_token="WEB", bodies={"req1": integrity_body()})
+    assert captured_login(conn) == LoginResult("WEB", IntegrityToken("v4.local.TOKEN", "DEV", 1793000000000))
+    assert conn.navigated == [LOGIN, AUTHORIZE, browser.INVENTORY_URL]
 
 
 def test_capture_login_returns_none_when_no_login_happens():
-    conn = FakeConnection(cookie_steps=[{}])
-    assert asyncio.run(browser.capture_login(conn, 0.02, poll=0.01)) is None
+    conn = ScriptedLogin({})
+    assert captured_login(conn, timeout=0.05) is None
+    assert conn.navigated == [LOGIN]
+
+
+def test_capture_login_times_out_while_the_page_keeps_sending_requests():
+    conn = ScriptedLogin({})
+    conn._events = EndlessEvents()
+    assert captured_login(conn, timeout=0.05) is None

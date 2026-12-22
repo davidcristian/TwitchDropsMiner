@@ -63,6 +63,12 @@ class WebsocketClosed(RequestException):
         self.received: bool = received
 
 
+class BrowserClosed(MinerException):
+    """Raised when the browser that the app started closes while the app still uses it."""
+    def __init__(self):
+        super().__init__("The browser was closed")
+
+
 class GQLException(RequestException):
     """
     Raised when a GQL request returns an error response.

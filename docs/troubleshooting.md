@@ -81,15 +81,15 @@ From source, the same command is `env/bin/python main.py -vvv --log`.
 The app logs in by opening a browser for you to sign in. It never asks for your password.
 
 1. Press `Log in with browser` in the Login Form on the Main tab.
-2. A browser window opens on the Twitch drops page. Sign in there to the account the app should mine on, and
-   solve any captcha or two-factor step Twitch shows.
+2. A browser window opens on Twitch's login page. Sign in there to the account the app should mine on, and
+   solve any captcha or two-factor step Twitch shows. Your username and password work best. After a Google login,
+   Twitch may ask you to authorize the app, so leave the window open until it closes by itself.
 3. Once you are signed in, the app reads your login from the browser and closes the window.
 
 The app needs a Chromium-based browser installed: Chrome, Edge, Chromium or Brave. It starts the browser with its
 own throwaway profile, not your everyday one. When it finds none, it prints "No web browser was found to log in
-with": install one, or set `browser_path` in `settings.json` to the path of a browser. On Linux the app renews
-the login in the background with a hidden browser that needs the `xvfb` package, so install `xvfb` with your
-package manager.
+with": install one, or set `browser_path` in `settings.json` to the path of a browser. When you close the
+window before the login ends, the app says so, and you can press the button again.
 
 The old login with a code on Twitch's device activation page no longer works: since about 2026-09-18 Twitch
 rejects it for the client the app used, and a `Login` press prints "The login could not get a code from Twitch:
@@ -99,9 +99,10 @@ The app keeps your login in `cookies.jar` and restores it on every run, so you l
 that file: anyone who has it can use your account. Logging out of Twitch in the browser you signed in with ends
 the login, so the app asks you to log in again at its next start.
 
-Twitch guards the drops campaigns query with a `Client-Integrity` header that only a browser page produces. The
-browser login reads that header, and a background task renews it before it expires, so mining keeps working for
-days. When Twitch stops accepting the renewed header, a run ends with an error such as "failed integrity check",
+The login normally gives the app a token of its own that needs no browser afterwards. When Twitch grants none, the
+app uses the login of the web page instead. Twitch then guards the drops campaigns query with a `Client-Integrity`
+header that only a browser page produces, and a background task renews it before it expires with a hidden browser.
+On Linux that browser needs the `xvfb` package, so install `xvfb` with your package manager. When Twitch stops accepting the renewed header, a run ends with an error such as "failed integrity check",
 and the app logs in and renews it on the next run, after the wait set in "Restart after a crash after" on the
 Settings tab.
 

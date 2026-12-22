@@ -1,6 +1,6 @@
 # ADR-0022: Log in with a browser and refresh the integrity token
 
-**Status:** Accepted (2026-10-26)
+**Status:** Accepted (2026-12-22)
 
 ## Context
 
@@ -16,18 +16,26 @@ hours, and is bound to the `X-Device-Id` of the request that produced it, not to
 rejected, because the default headless user agent names `HeadlessChrome`; a real (not headless) browser's token,
 and a headless browser's token with the user agent set to a normal Chrome string, are accepted.
 
+Twitch still grants the `ANDROID_APP` client a token on its login page through the OAuth implicit grant: after the
+login it sends the browser to `https://www.twitch.tv/` with the token in the URL's fragment. Upstream found this
+and logs in this way since 2026-10-26. It reports that such a token needs no `Client-Integrity` header, and that a
+Google login on that page does not end in the redirect.
+
 The owner asked for a login that works for a new install and keeps working for days without the user copying a
 token every 16 hours.
 
 ## Decision
 
 1. **The Login Form opens a browser.** A "Log in with browser" button runs the browser engine, which opens a
-   visible browser on the inventory page. The user signs in and solves any challenge there. The engine reads the
-   `auth-token` cookie once it appears and the integrity token from the page's next `/integrity` response. The app
-   checks the token with `GET https://id.twitch.tv/oauth2/validate`, which names its client
+   visible browser on Twitch's login page for the `ANDROID_APP` client. The user signs in and solves any challenge
+   there, and the engine reads the granted token from the redirect. When the browser is logged in but gets no
+   token, the engine opens Twitch's authorization page, and when that grants none either, it takes the web token of
+   the `auth-token` cookie with the integrity token of the inventory page
+   ([browser.md](../modules/browser.md#public-contract)). The app checks the token with `GET https://id.twitch.tv/oauth2/validate`, which names its client
    ([tokencheck.md](../modules/tokencheck.md#in-the-login)), switches to that client for its user agent and client
    ID, and keeps the token in the `auth-token` cookie of `cookies.jar`. This is the only login the app offers.
-2. **The app sends `Client-Integrity`.** `_AuthState.headers` adds the header on every GQL request while a token is
+2. **With a web token, the app sends `Client-Integrity`.** A granted token has no integrity token, so for it
+   decisions 2 to 4 do nothing. `_AuthState.headers` adds the header on every GQL request while a token is
    held, with the `X-Device-Id` the token is bound to, read once so a refresh cannot split the two.
 3. **A task renews the token before it expires.** `_integrity_loop` runs for the whole run. It sleeps until
    `INTEGRITY_MARGIN` (10 minutes) before the `expiration` the `/integrity` response gave, then refreshes, and
@@ -46,6 +54,7 @@ token every 16 hours.
 
 ## Consequences
 
+- **A closed browser window ends the login attempt** with a message, and the user can press the button again.
 - **A browser is required to log in and to refresh.** With none installed, the login prints that none was found,
   and a refresh is logged and skipped. The browser runs with a throwaway profile that the engine removes.
 - **Xvfb on Linux.** The refresh needs the `xvfb` package; without `xvfb-run` the refresh fails and the run ends
@@ -55,13 +64,18 @@ token every 16 hours.
   one retry.
 - **Secrets.** The integrity token and the `auth-token` are secrets. `redact` hides the `Client-Integrity` header
   and the cookie in logs ([ADR-0011](ADR-0011-secrets-in-logs.md)).
-- **The riskiest assumption** is that Twitch keeps accepting the unattended refresh. The one request case is
+- **The riskiest assumption** is that the granted token needs no integrity token, which only a login with a real
+  account shows. A `failed integrity check` still starts a refresh, but its browser is then logged in with a token
+  of another client. `Invalidate` and a new login are the way out.
+- **For a web token, the assumption** is that Twitch keeps accepting the unattended refresh. The one request case is
   measured; the true unattended case is shown only by a run across a token's full life. If Twitch stops accepting
   it, every run ends at the integrity error after the token expires, and the restart wait doubles
   ([ADR-0006](ADR-0006-restart-after-fatal-error.md)).
 
 ## Alternatives rejected
 
+- **Only the granted token.** A Google login, or a change at Twitch, would then leave no way to log in.
+- **The `zendriver` package** that upstream uses. `browsercdp.py` does the same with `aiohttp`.
 - **Pasting the integrity token** by hand. It expires about every 16 hours, and a miner runs for days.
 - **No integrity token** ([ADR-0021](ADR-0021-browser-token-login.md), its first form). The web token then fails
   the `Campaigns` operation and the run ends.
